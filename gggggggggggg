@@ -1,30 +1,42 @@
 --[[ 
-    ULTIMATE BUNDLE: ALL-IN-ONE + INFINITE YIELD
-    - รวม Infinite Yield (Admin Commands)
-    - Hitbox ใหญ่ (ทะลุกำแพง / แก้บัคตัวค้าง)
-    - ESP Box & Skeleton
-    - Name & Health Bar
+    ULTIMATE BUNDLE V3: CLEAN VISUALS & MULTI-PASS
+    - ESP Visible (เขียว/แดง) + ตัวอักษรขนาดเล็ก (Clean)
+    - Hitbox หดตัวเมื่อโดนยิง (ยิงทะลุคอมโบ)
+    - รวม Item ESP, Skeleton และ Infinite Yield
 --]]
 
--- // 1. LOAD INFINITE YIELD (Admin Commands) //
+-- // 1. LOAD INFINITE YIELD //
 task.spawn(function()
     loadstring(game:HttpGet('https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source'))()
 end)
 
--- // 2. SETTINGS & GLOBALS //
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
+-- // CONFIG SETTINGS //
 local Config = {
-    HitboxSize = 20,
-    HitboxTransparency = 0.0,
-    BoxColor = Color3.fromRGB(255, 0, 0),
-    SkeletonColor = Color3.fromRGB(255, 255, 255)
+    DefaultSize = 10,           -- ขนาด Hitbox ปกติ
+    HitTransparency = 0.7,      -- ความใส Hitbox
+    VisibleColor = Color3.fromRGB(0, 255, 0), -- สีเขียว (โผล่แล้ว)
+    HiddenColor = Color3.fromRGB(255, 0, 0),  -- สีแดง (หลังกำแพง)
+    SkeletonColor = Color3.fromRGB(255, 255, 255),
+    TextSize = 9                -- ขนาดข้อความ (เล็กพิเศษตามคำขอ)
 }
 
--- // 3. ESP SKELETON DRAWING //
+-- // HELPER: CHECK VISIBILITY //
+local function IsVisible(character)
+    local hrp = character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
+    local params = RaycastParams.new()
+    params.FilterDescendantsInstances = {character, LocalPlayer.Character}
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local result = workspace:Raycast(Camera.CFrame.Position, (hrp.Position - Camera.CFrame.Position), params)
+    return not result
+end
+
+-- // SKELETON DRAWING //
 local function CreateLine()
     local line = Drawing.new("Line")
     line.Thickness = 1
@@ -33,7 +45,7 @@ local function CreateLine()
     return line
 end
 
--- // 4. MAIN MODS FUNCTION //
+-- // MAIN LOGIC //
 local function ApplyMods(player)
     if player == LocalPlayer then return end
 
@@ -46,9 +58,15 @@ local function ApplyMods(player)
         local head = character:WaitForChild("Head", 10)
         local hum = character:WaitForChild("Humanoid", 10)
         local hrp = character:WaitForChild("HumanoidRootPart", 10)
+        local isHit = false 
 
         if head and hum and hrp then
-            -- [ HITBOX & WALL THROUGH ]
+            -- [ HIGHLIGHT ESP ]
+            local highlight = Instance.new("Highlight", character)
+            highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            highlight.FillTransparency = 0.8
+
+            -- [ SMART UPDATE LOOP ]
             local hbConn
             hbConn = RunService.RenderStepped:Connect(function()
                 if not character or not character.Parent or hum.Health <= 0 then
@@ -57,15 +75,23 @@ local function ApplyMods(player)
                     return 
                 end
                 
-                -- ขยายหัว + ทำให้ทะลุ (แก้บัคตัวค้าง)
-                head.Size = Vector3.new(Config.HitboxSize, Config.HitboxSize, Config.HitboxSize)
-                head.Transparency = Config.HitboxTransparency
-                head.CanCollide = false
-                head.CanTouch = false
-                head.CanQuery = true
-                head.Massless = true
+                -- 1. Check Visibility & Update Color
+                local visible = IsVisible(character)
+                highlight.FillColor = visible and Config.VisibleColor or Config.HiddenColor
+                highlight.OutlineColor = visible and Color3.new(1,1,1) or Color3.new(0,0,0)
 
-                -- [ SKELETON LOGIC ]
+                -- 2. Hitbox Logic (หดตัวเมื่อโดนยิง)
+                if isHit then
+                    head.Size = Vector3.new(1.2, 1.2, 1.2)
+                    head.Transparency = 0
+                else
+                    head.Size = Vector3.new(Config.DefaultSize, Config.DefaultSize, Config.DefaultSize)
+                    head.Transparency = Config.HitTransparency
+                end
+
+                head.CanCollide, head.CanTouch, head.CanQuery, head.Massless = false, false, true, true
+
+                -- 3. Skeleton Logic
                 local function getV2(pName)
                     local p = character:FindFirstChild(pName)
                     if p then
@@ -74,60 +100,46 @@ local function ApplyMods(player)
                     end
                     return nil, false
                 end
-
-                local joints = {
-                    {"Head", "UpperTorso", skeleton.H2T},
-                    {"UpperTorso", "LeftUpperArm", skeleton.T2AL},
-                    {"UpperTorso", "RightUpperArm", skeleton.T2AR},
-                    {"LowerTorso", "LeftUpperLeg", skeleton.T2LL},
-                    {"LowerTorso", "RightUpperLeg", skeleton.T2LR}
-                }
-
+                local joints = {{"Head", "UpperTorso", skeleton.H2T}, {"UpperTorso", "LeftUpperArm", skeleton.T2AL}, {"UpperTorso", "RightUpperArm", skeleton.T2AR}, {"LowerTorso", "LeftUpperLeg", skeleton.T2LL}, {"LowerTorso", "RightUpperLeg", skeleton.T2LR}}
                 for _, j in pairs(joints) do
                     local p1, o1 = getV2(j[1])
                     local p2, o2 = getV2(j[2])
-                    if p1 and p2 and o1 and o2 then
-                        j[3].From, j[3].To, j[3].Visible = p1, p2, true
-                    else j[3].Visible = false end
+                    if p1 and p2 and o1 and o2 then j[3].From, j[3].To, j[3].Visible = p1, p2, true else j[3].Visible = false end
                 end
             end)
 
-            -- [ ESP BOX ]
-            local highlight = Instance.new("Highlight", character)
-            highlight.FillColor = Config.BoxColor
-            highlight.FillTransparency = 0.8
-            highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            hum.HealthChanged:Connect(function(health)
+                if health < hum.MaxHealth and health > 0 then
+                    isHit = true
+                    task.wait(0.12) -- หดตัวสั้นๆ เพื่อให้กระสุนถัดไปทะลุ
+                    isHit = false
+                end
+            end)
 
-            -- [ NAME & HEALTH ]
+            -- [ CLEAN ESP GUI ]
             local bgui = Instance.new("BillboardGui", head)
             bgui.AlwaysOnTop = true
-            bgui.Size = UDim2.new(0, 100, 0, 50)
-            bgui.StudsOffset = Vector3.new(0, Config.HitboxSize/2 + 1, 0)
+            bgui.Size = UDim2.new(0, 80, 0, 40)
+            bgui.StudsOffset = Vector3.new(0, 5, 0) -- ยกสูงขึ้นเพื่อความสะอาด
 
-            local name = Instance.new("TextLabel", bgui)
-            name.Text = player.DisplayName
-            name.Size = UDim2.new(1, 0, 0, 20)
-            name.BackgroundTransparency = 1
-            name.TextColor3 = Color3.new(1, 1, 1)
-            name.Font = Enum.Font.GothamBold
-            name.TextSize = 12
+            local infoLabel = Instance.new("TextLabel", bgui)
+            infoLabel.Size = UDim2.new(1, 0, 1, 0)
+            infoLabel.BackgroundTransparency = 1
+            infoLabel.TextColor3 = Color3.new(1, 1, 1)
+            infoLabel.TextStrokeTransparency = 0.6
+            infoLabel.Font = Enum.Font.SourceSansBold
+            infoLabel.TextSize = Config.TextSize
+            infoLabel.TextYAlignment = Enum.TextYAlignment.Bottom
 
-            local hb = Instance.new("Frame", bgui)
-            hb.Size = UDim2.new(0.8, 0, 0, 3)
-            hb.Position = UDim2.new(0.1, 0, 0, 20)
-            hb.BackgroundColor3 = Color3.new(0,0,0)
-
-            local hf = Instance.new("Frame", hb)
-            hf.Size = UDim2.new(1, 0, 1, 0)
-            hf.BackgroundColor3 = Color3.new(0,1,0)
-
-            local function updateH()
-                local p = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
-                hf.Size = UDim2.new(p, 0, 1, 0)
-                hf.BackgroundColor3 = Color3.fromHSV(p * 0.3, 1, 1)
-            end
-            hum:GetPropertyChangedSignal("Health"):Connect(updateH)
-            updateH()
+            task.spawn(function()
+                while character and character.Parent and hum.Health > 0 do
+                    local tool = character:FindFirstChildOfClass("Tool")
+                    local toolName = tool and tool.Name or "None"
+                    -- ปรับรูปแบบให้สั้นกระชับ
+                    infoLabel.Text = string.format("%s [%d]\nItem: %s", player.DisplayName, math.floor(hum.Health), toolName)
+                    task.wait(0.5)
+                end
+            end)
         end
     end
 
@@ -135,8 +147,6 @@ local function ApplyMods(player)
     if player.Character then setup(player.Character) end
 end
 
--- // 5. INITIALIZE //
 for _, p in ipairs(Players:GetPlayers()) do ApplyMods(p) end
 Players.PlayerAdded:Connect(ApplyMods)
-
-print("✅ ALL-IN-ONE + INFINITE YIELD ADMIN LOADED")
+print("✅ Bundle V3: Clean & Multi-Pass Loaded!")
